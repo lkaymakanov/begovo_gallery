@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Artist Studio — Gallery Template</title>
+  <link rel="stylesheet" type="text/css" href="css.css">
+  <script src="js/data/paintings.js"></script>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div class="logo">AS</div>
+        <div>
+          <h1>Artist Studio Gallery</h1>
+          <p class="lead">Curated paintings — click any work to view details</p>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="search" role="search">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M21 21l-4.35-4.35" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.7"></path><circle cx="11" cy="11" r="6" stroke="currentColor" stroke-width="1.5" opacity="0.7"></circle></svg>
+          <input id="q" placeholder="Search title, medium, year..." />
+        </div>
+
+        <div class="filters" role="tablist" aria-label="filters">
+          <button class="btn active" data-filter="all">All</button>
+          <button class="btn" data-filter="oil">Oil</button>
+          <button class="btn" data-filter="acrylic">Acrylic</button>
+          <button class="btn" data-filter="watercolor">Watercolor</button>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="gallery" id="gallery" aria-live="polite"></section>
+
+      <footer>Tip: use ← → inside the viewer to navigate. Press Esc to close.</footer>
+    </main>
+  </div>
+
+  <!-- Lightbox -->
+  <div class="lightbox" id="lightbox" aria-hidden="true">
+    <div class="lb-backdrop" data-close></div>
+    <div class="lb-card" role="dialog" aria-modal="true">
+      <div class="lb-media">
+        <button class="close" id="closeBtn" aria-label="Close viewer">✕</button>
+        <div style="position:relative;min-height:320px;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg, rgba(2,6,23,0.5), rgba(2,6,23,0.2));">
+          <img id="lbImage" alt="" src="" />
+        </div>
+      </div>
+      <aside class="lb-info">
+        <h2 class="lb-title" id="lbTitle">Title</h2>
+        <p class="lb-desc" id="lbDesc">Description</p>
+        <div class="lb-meta" id="lbMeta"></div>
+      </aside>
+      <button class="nav-arrow left" id="prevBtn" aria-label="Previous">◀</button>
+      <button class="nav-arrow right" id="nextBtn" aria-label="Next">▶</button>
+    </div>
+  </div>
+
+  <script>
+   
+
+    const gallery = document.getElementById('gallery');
+    const q = document.getElementById('q');
+    const filterBtns = document.querySelectorAll('[data-filter]');
+
+    // build cards
+    function render(items){
+      gallery.innerHTML = items.map((it, idx)=>`
+        <article class="card" tabindex="0" data-index="${idx}" data-medium="${it.medium}">
+          <img class="thumb" loading="lazy" src="${it.image}" alt="${it.title}" />
+          <div class="overlay">
+            <div style="flex:1">
+              <div style="font-weight:700">${it.title}</div>
+              <div style="font-size:13px;color:var(--muted);margin-top:6px">${it.medium} · ${it.year}</div>
+            </div>
+            <button class="view-btn" data-open>View</button>
+          </div>
+          <div class="meta">
+            <div class="title">${it.title}</div>
+            <div class="sub">${it.medium} · ${it.year} · ${it.size}</div>
+          </div>
+        </article>
+      `).join('');
+
+      // attach open listeners
+      document.querySelectorAll('[data-open]').forEach(btn=>{
+        btn.addEventListener('click', openFromButton);
+      });
+      // allow Enter key to open a focused card
+      document.querySelectorAll('.card').forEach(c=>{
+        c.addEventListener('keydown', (e)=>{
+          if(e.key==='Enter') openFromCard(e.currentTarget);
+        });
+      });
+    }
+
+    // initial render
+    render(works);
+
+    // filtering
+    filterBtns.forEach(b=>b.addEventListener('click', ()=>{
+      filterBtns.forEach(x=>x.classList.remove('active'));
+      b.classList.add('active');
+      const f = b.dataset.filter;
+      applyFilters();
+    }));
+
+    // search
+    q.addEventListener('input', ()=>applyFilters());
+
+    function applyFilters(){
+      const term = q.value.trim().toLowerCase();
+      const active = document.querySelector('.btn.active')?.dataset.filter || 'all';
+      const filtered = works.filter(w=>{
+        const matchesFilter = active==='all' ? true : w.medium===active;
+        const matchesSearch = !term || (w.title+" "+w.desc+" "+w.year+" "+w.medium).toLowerCase().includes(term);
+        return matchesFilter && matchesSearch;
+      });
+      render(filtered);
+    }
+
+    // Lightbox logic
+    const lightbox = document.getElementById('lightbox');
+    const lbImage = document.getElementById('lbImage');
+    const lbTitle = document.getElementById('lbTitle');
+    const lbDesc = document.getElementById('lbDesc');
+    const lbMeta = document.getElementById('lbMeta');
+    const closeBtn = document.getElementById('closeBtn');
+    const prevBtn = document.getElementById('prevBtn');
+    const nextBtn = document.getElementById('nextBtn');
+
+    let currentIndex = 0;
+    let visibleWorks = works.slice(); // will change with filters
+
+    function syncVisible(){
+      // derive from current gallery DOM items
+      const items = Array.from(document.querySelectorAll('.card')).map(c=>{
+        const idx = parseInt(c.dataset.index,10);
+        // index corresponds to filtered array order — so we reconstruct from rendered DOM
+        return {
+          title: c.querySelector('.title').textContent,
+          medium: c.dataset.medium,
+          image: c.querySelector('.thumb').src,
+          desc: c.querySelector('.sub')?.textContent || ''
+        };
+      });
+      visibleWorks = items;
+    }
+
+    function openFromButton(e){
+      const card = e.target.closest('.card');
+      openFromCard(card);
+    }
+    function openFromCard(card){
+      syncVisible();
+      const idx = Array.from(document.querySelectorAll('.card')).indexOf(card);
+      if(idx<0) return;
+      currentIndex = idx;
+      showLightbox();
+    }
+
+    function showLightbox(){
+      const w = visibleWorks[currentIndex];
+      if(!w) return;
+      lbImage.src = w.image;
+      lbImage.alt = w.title;
+      lbTitle.textContent = w.title;
+      lbDesc.textContent = w.desc || '';
+      lbMeta.innerHTML = `
+        <div class="chip">Medium: ${w.medium}</div>
+      `;
+      lightbox.classList.add('open');
+      lightbox.setAttribute('aria-hidden','false');
+      // focus close for keyboard
+      closeBtn.focus();
+    }
+
+    function closeLightbox(){
+      lightbox.classList.remove('open');
+      lightbox.setAttribute('aria-hidden','true');
+    }
+
+    closeBtn.addEventListener('click', closeLightbox);
+    document.querySelector('[data-close]').addEventListener('click', closeLightbox);
+
+    prevBtn.addEventListener('click', ()=>{
+      currentIndex = (currentIndex - 1 + visibleWorks.length) % visibleWorks.length;
+      showLightbox();
+    });
+    nextBtn.addEventListener('click', ()=>{
+      currentIndex = (currentIndex + 1) % visibleWorks.length;
+      showLightbox();
+    });
+
+    // keyboard navigation
+    document.addEventListener('keydown', (e)=>{
+      if(lightbox.classList.contains('open')){
+        if(e.key === 'ArrowLeft') prevBtn.click();
+        if(e.key === 'ArrowRight') nextBtn.click();
+        if(e.key === 'Escape') closeLightbox();
+      }
+    });
+
+    // a11y: trap focus inside modal when open (simple)
+    document.addEventListener('focus', (e)=>{
+      if(lightbox.classList.contains('open')){
+        if(!lightbox.contains(e.target)){
+          e.stopPropagation();
+          closeBtn.focus();
+        }
+      }
+    }, true);
+
+    // small enhancement: lazy prefetch next image when viewing
+    nextBtn.addEventListener('mouseenter', ()=>{
+      const nextIdx = (currentIndex + 1) % visibleWorks.length;
+      const src = visibleWorks[nextIdx]?.image;
+      if(src){ const i = new Image(); i.src = src; }
+    });
+
+    // allow clicking on gallery image to open as well (capture clicks on the card)
+    gallery.addEventListener('click', (e)=>{
+      const card = e.target.closest('.card');
+      if(card) openFromCard(card);
+    });
+
+    // initial guidance: if JS disabled, show plain list
+    // (not implemented here, but you can add <noscript> fallback if needed)
+
+  </script>
+</body>
+</html>
